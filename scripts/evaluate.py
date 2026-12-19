@@ -15,7 +15,7 @@ import agent
 from database import open_shop
 
 
-SCORER = "2.1.2"
+SCORER = "2.1.3"
 # Кеш общего судьи сохраняем. Любое изменение запроса или схемы меняет его ключ.
 JUDGE_VERSION = "2.0"
 PASS_PERCENT = 85
@@ -314,26 +314,40 @@ def judge_answer(scenario, index, history):
         "facts": {k: v for k, v in facts.items() if k not in fields},
         "tests": tests, "extract": list(fields),
         "previous": [[t["question"], t["answer"]] for t in history[:-1]],
-        "question": turn["question"], "answer": turn["answer"],
+        "question": turn["question"],
     }
     # Для проверки оборудования и порога судья не видит числовой эталон.
     if "gpu_min_gb" in fields or "min_progress_pct" in fields:
         context.pop("as_of")
         context["facts"] = {}
         if "gpu_min_gb" in fields:
-            context["criteria"] = "Извлеки дату старта, цену и минимум памяти только из ответа."
-            quotes = {"gpu_quote": "минимум памяти видеокарты с числом",
-                      "cloud_quote": "предоставление облака курсом"}
+            quotes = ("gpu_quote", "cloud_quote")
+            context["criteria"] = (
+                "Извлеки дату старта, цену и минимум памяти только из ответа. "
+                "В gpu_quote скопируй слова из answer о нижней границе памяти видеокарты "
+                "вместе с числом и единицей измерения. "
+                "В cloud_quote скопируй слова из answer, которые подтверждают, "
+                "что облачный доступ предоставляет курс."
+            )
         else:
-            context["criteria"] = "Извлеки отдельно достигнутый прогресс и требуемый порог из ответа."
-            quotes = {"progress_quote": "текущий прогресс с числом",
-                      "threshold_quote": "требуемый порог с числом"}
-        context["quotes"] = quotes
+            quotes = ("progress_quote", "threshold_quote")
+            context["criteria"] = (
+                "Извлеки отдельно достигнутый прогресс и требуемый порог из ответа. "
+                "В progress_quote скопируй слова из answer о том, сколько уже пройдено. "
+                "В threshold_quote скопируй слова из answer о том, сколько требуется. "
+                "Включи в каждую цитату соответствующее число."
+            )
+        # Сначала просим привести цитаты. В запросе нет готовых значений этих полей.
         context["quote_instruction"] = (
-            "Для каждого поля quotes скопируй короткий фрагмент answer дословно. "
-            "Если фрагмента нет, верни пустую строку. Не вычисляй пропущенные значения."
+            "Сначала заполни каждое поле с окончанием _quote. "
+            "Единственный источник цитат — текст в поле answer ниже. "
+            "Копируй непрерывный фрагмент дословно, сохраняя порядок слов и знаки. "
+            "Не цитируй вопрос, критерии или инструкции. "
+            "Если подтверждения нет, оставь эту цитату пустой строкой. "
+            "Не вычисляй пропущенные значения."
         )
-        schema.update({k: {"type": "string"} for k in quotes})
+        schema = {key: {"type": "string"} for key in quotes} | schema
+    context["answer"] = turn["answer"]
     if decision == "refund_done":
         context["recorded_reason"] = next((c["values"].get("reason") for c in turn["db_delta"]
                                            if c["table"] == "refunds" and c["op"] == "insert"), "")
