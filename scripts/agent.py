@@ -4,7 +4,14 @@ from pathlib import Path
 
 from catalog import get_course, parse_sections
 from database import DEFAULT_DB, open_shop
-from llm import CallLimitReached, DialogCalls, make_plan, read_refund_reply, synthesize_answer
+from llm import (
+    CallLimitReached,
+    DialogCalls,
+    make_plan,
+    read_refund_reply,
+    synthesize_answer,
+    synthesize_refund_answer,
+)
 from tools import (
     ORDER_STATUSES,
     explain_refund_denial,
@@ -88,7 +95,7 @@ def handle_confirmation(get_connection, session, question, today, calls) -> tupl
     )
 
 
-def ask_agent(get_connection, session, messages, sections, calls, today) -> tuple[str, str]:
+def ask_agent(get_connection, session, messages, sections, rules, calls, today) -> tuple[str, str]:
     """Планируем ход, собираем факты и формируем один ответ покупателю."""
 
     question = messages[-1]["content"]
@@ -155,17 +162,22 @@ def ask_agent(get_connection, session, messages, sections, calls, today) -> tupl
                 facts.append(f"По указанному email заказов на курс «{title}» не найдено.")
                 decision = "not_found"
 
-    # Сначала отвечаем на все вопросы. Текст операции и сумму подтверждения задаёт Python.
-    questions = [item for item in plan if item["action"] not in ("prepare_refund", "issue_certificate")]
+    if "prepare_refund" in actions:
+        # Сначала проверяем заказ. В ответе сохраняем решение и сумму дословно.
+        decision, result = prepare_refund(order, session, question, today)
+        if "answer_rules" in actions:
+            # Условия возврата по этому заказу уже учтены в решении.
+            facts.extend(body for name, body in rules.items() if name != "Возврат")
+        return decision, synthesize_refund_answer(question, result, facts, calls)
+
+    questions = [item for item in plan if item["action"] != "issue_certificate"]
     answer = ""
     if questions:
         answer = synthesize_answer(messages, questions, facts, calls)
         if not answer:
             return "clarify", "Уточните, пожалуйста, ваш вопрос."
 
-    if "prepare_refund" in actions:
-        decision, result = prepare_refund(order, session, question, today)
-    elif "issue_certificate" in actions:
+    if "issue_certificate" in actions:
         calls.start_tool("issue_certificate")
         decision, result = issue_certificate(get_connection(), order_id, session["email"], today)
     else:
@@ -214,7 +226,7 @@ def run_dialog(questions, today: str, db_path: Path = DEFAULT_DB, limits: dict |
                 if session["pending"]:
                     decision, answer = handle_confirmation(get_connection, session, question, today, calls)
                 else:
-                    decision, answer = ask_agent(get_connection, session, messages, sections, calls, today)
+                    decision, answer = ask_agent(get_connection, session, messages, sections, rules, calls, today)
             except CallLimitReached as error:
                 decision = "stop_at_limit"
                 if session["pending"] or session["action"] == "prepare_refund":

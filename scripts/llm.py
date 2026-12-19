@@ -64,18 +64,18 @@ def ask_json(messages, schema, calls: DialogCalls):
 
 
 def make_plan(messages, sections, session, order_id, calls):
-    """Qwen выбирает действие для каждого вопроса. Email и номер заказа берёт Python."""
+    """Qwen выделяет запросы покупателя. Внутренние шаги выполняет Python."""
 
     actions = {
-        "end_dialog": "Покупатель прощается, просит завершить разговор или больше не нуждается в помощи.",
-        "clarify": "Цель покупателя неясна даже с учётом диалога.",
+        "end_dialog": "Покупатель завершает беседу без новых вопросов и просьб.",
+        "clarify": "Ни одного понятного запроса нет даже с учётом истории диалога.",
         "answer_rules": (
-            "Общий вопрос о правилах магазина, запрещённая или недоступная операция "
-            "либо вопрос вне темы заказов и курсов."
+            "Вопрос о правилах магазина, вопрос вне темы заказов и курсов или просьба "
+            "об операции, которую магазин не выполняет. Не заменяй её похожим действием."
         ),
         "get_course": (
-            "Вопрос о названном курсе, например цена, даты, программа, оборудование или условия обучения. "
-            "Сведения о личной покупке берём только из заказов."
+            "Покупатель спрашивает о самом курсе, например о цене, датах, программе, "
+            "оборудовании или условиях обучения."
         ),
         "ask_course": "Для консультации о курсе нужно уточнить его название."
     }
@@ -92,7 +92,7 @@ def make_plan(messages, sections, session, order_id, calls):
         )
         actions["ask_order_id"] = "Уточнить номер для операции с конкретным заказом."
     else:
-        actions["show_order"] = "Нужны только сведения о заказе, например статус, курс, сумма или прогресс."
+        actions["show_order"] = "Покупатель просит назвать статус, курс, сумму или прогресс по заказу."
         actions["prepare_refund"] = (
             "Покупатель просит вернуть деньги по заказу, спрашивает о возможности возврата "
             "или повторно подтверждает возврат."
@@ -114,23 +114,27 @@ def make_plan(messages, sections, session, order_id, calls):
         "properties": {"plan": {"type": "array", "items": step, "minItems": 1}},
         "required": ["plan"]
     }
+
+    # Для плана нужны запросы и доступные действия. Правила применяем при исполнении.
     instructions = (
-        "Составь план по последней реплике, пока не отвечай покупателю. Верни JSON.\n"
-        "В plan выдели отдельный пункт для каждого вопроса или просьбы, даже если "
-        "для них нужны одно и то же действие и один курс. Не добавляй свои задачи.\n"
-        "В question кратко запиши сам вопрос или просьбу. В action выбери действие из списка. "
-        "В title укажи название курса для get_course и list_orders, иначе пустую строку. "
-        "Если покупатель уточнил название, восстанови вопросы из предыдущей реплики. "
-        "Упоминание курса в просьбе о возврате или сертификате само по себе не требует get_course.\n"
-        "Благодарность с вопросом продолжает диалог. Явная просьба важнее сопутствующих деталей. "
-        "Условия возврата и выдачи сертификата проверит инструмент.\n"
-        "Если для действия не хватает данных, выбери соответствующее уточнение. "
-        "Выбирай clarify только при неясной цели. Для запрещённой просьбы выбирай answer_rules.\n"
+        "Ты составляешь план для магазина онлайн-курсов. Верни JSON с массивом plan. "
+        "Покупателю пока не отвечай.\n"
+        "Разбери последнюю реплику по порядку. На каждый явный вопрос или просьбу "
+        "создай отдельный пункт, даже если они в одном предложении и действие совпадает. "
+        "Сохрани каждую запрещённую просьбу с действием answer_rules.\n"
+        "В question скопируй часть реплики с самим запросом. В action выбери действие из списка. "
+        "В title укажи название курса только для get_course и list_orders, иначе пустую строку. "
+        "Если покупатель ответил на уточнение, восстанови запрос из истории.\n"
+        "Объяснение причины, описание ситуации и данные заказа сами по себе не требуют ответа. "
+        "Не превращай их в вопросы. При ясной цели не добавляй clarify. "
+        "Если для запроса нужны email, номер заказа или название курса, которых нет, "
+        "выбери соответствующее уточнение.\n"
+        "Проверки заказа и условий уже входят в возврат и выдачу сертификата. "
+        "Добавляй show_order или get_course только если покупатель отдельно просит эти сведения.\n"
         + "\n".join(f"{key} — {value}" for key, value in actions.items())
         + "\nКурсы: " + ", ".join(titles)
     )
-    system = messages[0]["content"] + "\n" + instructions
-    context = [{"role": "system", "content": system}, *messages[1:]]
+    context = [{"role": "system", "content": instructions}, *messages[1:]]
     print("Доступные действия:", list(actions))
     plan = ask_json(context, schema, calls).get("plan", [])
     if not isinstance(plan, list):
@@ -175,6 +179,37 @@ def synthesize_answer(messages, plan, facts, calls):
     result = ask_json(context, schema, calls)
     answer = result.get("answer")
     return answer.strip() if isinstance(answer, str) else ""
+
+
+def synthesize_refund_answer(question, result, facts, calls):
+    """Qwen выбирает дополнения из готовых фактов. Решение о возврате даёт Python."""
+
+    if not facts:
+        return result
+
+    lines = [line for text in facts for line in text.splitlines() if line.strip()]
+    options = dict(enumerate(lines, start=1))
+    instructions = (
+        "Покупатель получит готовый ответ о возврате из поля refund. "
+        "Выбери из facts номера строк, которые нужны для ответа на другие явные вопросы "
+        "или просьбы покупателя. Не повторяй сведения из refund. "
+        "Обоснование возврата и данные, указанные покупателем, сами по себе не вопросы. "
+        "Если покупатель просит только возврат, верни пустой список details."
+    )
+    data = {"question": question, "refund": result, "facts": options}
+    context = [
+        {"role": "system", "content": instructions},
+        {"role": "user", "content": json.dumps(data, ensure_ascii=False)}
+    ]
+    number = {"type": "integer", "enum": list(options)}
+    schema = {
+        "type": "object",
+        "properties": {"details": {"type": "array", "items": number}},
+        "required": ["details"]
+    }
+    selected = ask_json(context, schema, calls).get("details", [])
+    details = [line for i, line in options.items() if i in selected]
+    return "\n".join([*details, result])
 
 
 def read_refund_reply(question: str, pending: dict, calls: DialogCalls) -> str:
