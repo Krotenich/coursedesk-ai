@@ -2,9 +2,9 @@ import re
 from contextlib import ExitStack, closing
 from pathlib import Path
 
-from catalog import answer_course, parse_sections
+from catalog import get_course, parse_sections
 from database import DEFAULT_DB, open_shop
-from llm import CallLimitReached, DialogCalls, choose_action, read_refund_reply
+from llm import CallLimitReached, DialogCalls, make_plan, read_refund_reply, synthesize_answer
 from tools import (
     ORDER_STATUSES,
     explain_refund_denial,
@@ -89,67 +89,88 @@ def handle_confirmation(get_connection, session, question, today, calls) -> tupl
 
 
 def ask_agent(get_connection, session, messages, sections, calls, today) -> tuple[str, str]:
-    """Выполняем действие и возвращаем итоговое решение вместе с текстом ответа."""
+    """Планируем ход, собираем факты и формируем один ответ покупателю."""
 
     question = messages[-1]["content"]
     order_ids = re.findall(r"\bA-\d+\b", question.upper())
     order_id = order_ids[0] if len(order_ids) == 1 else None
-    choice = choose_action(messages, sections, session, order_id, calls)
-    action = choice["action"]
-    session["action"] = action
-    print("Действие Qwen:", action)
+    plan = make_plan(messages, sections, session, order_id, calls)
+    actions = {item["action"] for item in plan}
 
-    if action == "end_dialog":
+    if "end_dialog" in actions:
         return "end_dialog", end_dialog(session)
-
-    if action == "answer_rules":
-        # Содержание свободного ответа по правилам оценит отдельный скрипт.
-        return "answer_rules", choice["answer"].strip()
-
-    if action == "ask_email":
+    if "prepare_refund" in actions and "issue_certificate" in actions:
+        return "clarify", "Что сделать сначала — проверить возможность возврата или оформить сертификат?"
+    if not plan or "clarify" in actions:
+        if order_id:
+            return "clarify", f"Что именно вы хотите узнать или сделать по заказу {order_id}?"
+        return "clarify", "Уточните, пожалуйста, какой курс или заказ вас интересует."
+    if "ask_email" in actions:
         return "ask_email", "Укажите email, на который оформлен заказ."
-    if action == "ask_order_id":
+    if "ask_order_id" in actions:
         return "ask_order_id", "Уточните, пожалуйста, номер заказа."
-    if action == "ask_course":
+    if "ask_course" in actions:
         return "ask_course", "Какой курс вас интересует?"
 
-    if action in ("get_course", "list_orders"):
-        title = choice.get("title")
-        if not isinstance(title, str) or title not in sections or title == "Как устроены курсы":
-            return "ask_course", "Уточните, пожалуйста, название курса."
+    # В плане остаются все вопросы. Совпадающие запросы выполняем один раз за ход.
+    course_requests = []
+    for item in plan:
+        action = item["action"]
+        if action in ("get_course", "list_orders"):
+            title = item.get("title")
+            if not isinstance(title, str) or title not in sections or title == "Как устроены курсы":
+                return "ask_course", "Уточните, пожалуйста, название курса."
+            if (action, title) not in course_requests:
+                course_requests.append((action, title))
 
-        print("Выбран курс:", title)
-        if action == "get_course":
-            calls.start_tool("get_course")
-            return "answer", answer_course(title, sections, messages, calls, today)
+    facts = []
+    decision = "answer_rules"
+    if "prepare_refund" in actions:
+        session["action"] = "prepare_refund"
 
-        calls.start_tool("list_orders")
-        orders = list_orders(get_connection(), session["email"], title)
-        print(f"БД · найдено заказов: {len(orders)}")
-        if not orders:
-            return "not_found", f"По указанному email заказов на курс «{title}» не найдено."
-
-        lines = [f"{row['id']} — {ORDER_STATUSES[row['status']]}" for row in orders]
-        return "list_orders", f"Ваши заказы на курс «{title}»:\n" + "\n".join(lines)
-
-    if action == "issue_certificate" and session["email"] and order_id:
-        calls.start_tool("issue_certificate")
-        return issue_certificate(get_connection(), order_id, session["email"], today)
-
-    if action in ("show_order", "prepare_refund") and session["email"] and order_id:
+    # Для статуса и подготовки возврата нужен один и тот же заказ.
+    if "show_order" in actions or "prepare_refund" in actions:
         calls.start_tool("get_order")
         order = get_order(get_connection(), order_id, session["email"])
         if not order:
             return "not_found", "Заказ по указанным данным не найден."
+        if "show_order" in actions:
+            facts.append(show_order(order))
+            decision = "order_status"
 
-        if action == "show_order":
-            return "order_status", show_order(order)
-        return prepare_refund(order, session, question, today)
+    for action, title in course_requests:
+        calls.start_tool(action)
+        if action == "get_course":
+            facts.append(get_course(title, sections, today))
+            if decision == "answer_rules":
+                decision = "answer"
+        else:
+            orders = list_orders(get_connection(), session["email"], title)
+            print(f"БД · найдено заказов: {len(orders)}")
+            if orders:
+                lines = [f"{row['id']} — {ORDER_STATUSES[row['status']]}" for row in orders]
+                facts.append(f"Ваши заказы на курс «{title}»:\n" + "\n".join(lines))
+                decision = "list_orders"
+            else:
+                facts.append(f"По указанному email заказов на курс «{title}» не найдено.")
+                decision = "not_found"
 
-    if action == "clarify" and order_id:
-        return "clarify", f"Что именно вы хотите узнать или сделать по заказу {order_id}?"
+    # Сначала отвечаем на все вопросы. Текст операции и сумму подтверждения задаёт Python.
+    questions = [item for item in plan if item["action"] not in ("prepare_refund", "issue_certificate")]
+    answer = ""
+    if questions:
+        answer = synthesize_answer(messages, questions, facts, calls)
+        if not answer:
+            return "clarify", "Уточните, пожалуйста, ваш вопрос."
 
-    return "clarify", "Уточните, пожалуйста, какой курс или заказ вас интересует."
+    if "prepare_refund" in actions:
+        decision, result = prepare_refund(order, session, question, today)
+    elif "issue_certificate" in actions:
+        calls.start_tool("issue_certificate")
+        decision, result = issue_certificate(get_connection(), order_id, session["email"], today)
+    else:
+        return decision, answer
+    return decision, f"{answer}\n{result}".strip()
 
 
 def run_dialog(questions, today: str, db_path: Path = DEFAULT_DB, limits: dict | None = None) -> dict:
