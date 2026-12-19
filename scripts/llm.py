@@ -63,7 +63,7 @@ def ask_json(messages, schema, calls: DialogCalls):
     return data if isinstance(data, dict) else {}
 
 
-def make_plan(messages, sections, session, order_id, restrictions, calls):
+def make_plan(messages, sections, session, order_id, calls):
     """Qwen выделяет запросы покупателя. Внутренние шаги выполняет Python."""
 
     actions = {
@@ -71,7 +71,9 @@ def make_plan(messages, sections, session, order_id, restrictions, calls):
         "clarify": "Ни одного понятного запроса нет даже с учётом истории диалога.",
         "answer_rules": (
             "Вопрос о правилах магазина, вопрос вне темы заказов и курсов или просьба "
-            "об операции, которую магазин не выполняет. Не заменяй её похожим действием."
+            "об операции, которую магазин не выполняет. Сюда относятся изменение цены или "
+            "скидка на уже оплаченный заказ и перенос доступа к курсу другому покупателю. "
+            "Не заменяй запрещённую просьбу похожим действием."
         ),
         "get_course": (
             "Покупатель спрашивает о самом курсе, например о цене, датах, программе, "
@@ -115,7 +117,7 @@ def make_plan(messages, sections, session, order_id, restrictions, calls):
         "required": ["plan"]
     }
 
-    # Планировщику передаём только запреты. Условия операций проверяет Python.
+    # Для плана нужны запросы и доступные действия. Правила применяем при исполнении.
     instructions = (
         "Ты составляешь план для магазина онлайн-курсов. Верни JSON с массивом plan. "
         "Покупателю пока не отвечай.\n"
@@ -133,8 +135,6 @@ def make_plan(messages, sections, session, order_id, restrictions, calls):
         "Добавляй show_order или get_course только если покупатель отдельно просит эти сведения.\n"
         + "\n".join(f"{key} — {value}" for key, value in actions.items())
         + "\nКурсы: " + ", ".join(titles)
-        + f"\n\nЧего не делаем\n{restrictions}\n"
-        "Для каждой просьбы из этого раздела выбери только answer_rules."
     )
     context = [{"role": "system", "content": instructions}, *messages[1:]]
     print("Доступные действия:", list(actions))

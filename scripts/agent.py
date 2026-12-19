@@ -101,7 +101,7 @@ def ask_agent(get_connection, session, messages, sections, rules, calls, today) 
     question = messages[-1]["content"]
     order_ids = re.findall(r"\bA-\d+\b", question.upper())
     order_id = order_ids[0] if len(order_ids) == 1 else None
-    plan = make_plan(messages, sections, session, order_id, rules["Чего не делаем"], calls)
+    plan = make_plan(messages, sections, session, order_id, calls)
     actions = {item["action"] for item in plan}
 
     if "end_dialog" in actions:
