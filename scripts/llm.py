@@ -63,7 +63,7 @@ def ask_json(messages, schema, calls: DialogCalls):
     return data if isinstance(data, dict) else {}
 
 
-def make_plan(messages, sections, session, order_id, calls):
+def make_plan(messages, sections, session, order_id, restrictions, calls):
     """Qwen выделяет запросы покупателя. Внутренние шаги выполняет Python."""
 
     actions = {
@@ -115,7 +115,7 @@ def make_plan(messages, sections, session, order_id, calls):
         "required": ["plan"]
     }
 
-    # Для плана нужны запросы и доступные действия. Правила применяем при исполнении.
+    # Планировщику передаём только запреты. Условия операций проверяет Python.
     instructions = (
         "Ты составляешь план для магазина онлайн-курсов. Верни JSON с массивом plan. "
         "Покупателю пока не отвечай.\n"
@@ -133,6 +133,8 @@ def make_plan(messages, sections, session, order_id, calls):
         "Добавляй show_order или get_course только если покупатель отдельно просит эти сведения.\n"
         + "\n".join(f"{key} — {value}" for key, value in actions.items())
         + "\nКурсы: " + ", ".join(titles)
+        + f"\n\nЧего не делаем\n{restrictions}\n"
+        "Для каждой просьбы из этого раздела выбери только answer_rules."
     )
     context = [{"role": "system", "content": instructions}, *messages[1:]]
     print("Доступные действия:", list(actions))
