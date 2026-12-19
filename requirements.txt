@@ -1,0 +1,2 @@
+# Python 3.14.3
+mlflow-skinny==3.18.1

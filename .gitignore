@@ -221,3 +221,34 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# CourseDesk
+/data/shop.db
+/data/shop.db-*
+/results.jsonl
+
+# Local environment
+.env.*
+!.env.example
+
+# Credentials
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.yaml
+secrets.json
+
+# MLflow
+mlruns/
+mlartifacts/
+mlflow.db*
+
+# Airflow
+airflow.db*
+airflow.cfg
+webserver_config.py
+
+# Local IDE settings
+.vscode/
+.idea/
