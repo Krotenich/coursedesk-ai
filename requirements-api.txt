@@ -1,0 +1,5 @@
+# Python 3.14.3
+fastapi==0.168.3
+pydantic==2.14.4
+python-dotenv==1.2.4
+uvicorn==0.58.0
