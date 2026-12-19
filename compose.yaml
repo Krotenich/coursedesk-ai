@@ -9,17 +9,31 @@ services:
       mlflow server
       --host 0.0.0.0
       --port 5000
+      --allowed-hosts mlflow:5000,127.0.0.1:5000,localhost:5000
       --backend-store-uri sqlite:////data/mlflow.db
       --artifacts-destination /data/artifacts
 
   airflow:
-    image: apache/airflow:3.4.1
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM apache/airflow:3.4.1
+        COPY requirements.txt /tmp/coursedesk.txt
+        RUN pip install --no-cache-dir "apache-airflow==3.4.1" -r /tmp/coursedesk.txt
     command: standalone
+    depends_on:
+      - mlflow
     ports:
       - "127.0.0.1:8080:8080"
+    environment:
+      MLFLOW_TRACKING_URI: "http://mlflow:5000"
+      PYTHONPATH: /opt/coursedesk/scripts
+      GIT_DIR: /opt/coursedesk/.git
     volumes:
       - airflow_data:/opt/airflow
-      - ./dags:/opt/airflow/dags
+      - ./dags:/opt/airflow/dags:ro
+      - ./scripts:/opt/coursedesk/scripts:ro
+      - ./.git:/opt/coursedesk/.git:ro
 
 volumes:
   mlflow_data:
