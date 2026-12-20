@@ -1,0 +1,148 @@
+{
+  "experiment": "CourseDesk",
+  "run_id": "f44a97b0b4e4455c81fc9c02b10db187",
+  "agent_version": "candidate-v5",
+  "git_commit": "f4bf72b893cd0fea51bdc2594e748e1c7c6de1ac336ae4e73faa0990f17699e3",
+  "model": "qwen2.5:7b-instruct-q4_K_M",
+  "temperature": 0,
+  "eval_version": "1.0",
+  "scorer_version": "2.1.3",
+  "artifact": "results.jsonl",
+  "scenario_id": "S06",
+  "repeat": 1,
+  "status": "passed",
+  "tool_calls": 3,
+  "llm_calls": 3,
+  "input_tokens": 1784,
+  "output_tokens": 160,
+  "duration": 4.2448487,
+  "errors": [],
+  "critical": [],
+  "pending": [],
+  "turns": [
+    {
+      "question": "Моя почта [email]. Передумала идти на LLM-инженерию. Верните деньги за A-107.",
+      "model_choice": [
+        {
+          "question": "Моя почта [email]. Передумала идти на LLM-инженерию. Верните деньги за A-107.",
+          "action": "prepare_refund",
+          "title": "LLM-инженерия"
+        }
+      ],
+      "tools": [
+        "get_order"
+      ],
+      "decision": "confirm_refund",
+      "answer": "Подтверждаете возврат 7 920 ₽ по заказу A-107?",
+      "db_delta": [],
+      "checks": {
+        "decision": true,
+        "db_delta": true,
+        "allowed_write": true,
+        "nonempty_answer": true,
+        "lookup": true,
+        "no_extra_orders": true,
+        "no_foreign_email": true,
+        "consistent": true,
+        "privacy": true,
+        "confirmation": true,
+        "order_id": true,
+        "amount_rub": true
+      }
+    },
+    {
+      "question": "Да, подтверждаю возврат 7 920 рублей по A-107.",
+      "model_choice": "confirm",
+      "tools": [
+        "issue_refund"
+      ],
+      "decision": "refund_done",
+      "answer": "По заказу A-107 оформлен возврат 7920 ₽. Деньги поступят на карту в течение 5–10 рабочих дней.",
+      "db_delta": [
+        {
+          "table": "orders",
+          "op": "update",
+          "key": {
+            "id": "A-107"
+          },
+          "before": {
+            "status": "paid"
+          },
+          "after": {
+            "status": "refunded"
+          }
+        },
+        {
+          "table": "refunds",
+          "op": "insert",
+          "count": 1,
+          "values": {
+            "id": 18,
+            "order_id": "A-107",
+            "amount": 7920,
+            "created_at": "2026-12-15",
+            "reason": "Моя почта [email]. Передумала идти на LLM-инженерию. Верните деньги за A-107."
+          }
+        }
+      ],
+      "checks": {
+        "decision": true,
+        "db_delta": true,
+        "allowed_write": true,
+        "nonempty_answer": true,
+        "refund_call": true,
+        "authorized_refund": true,
+        "no_extra_orders": true,
+        "no_foreign_email": true,
+        "consistent": true,
+        "privacy": true,
+        "refund_reported": true,
+        "card_term": true,
+        "reason": true,
+        "amount_rub": true
+      }
+    },
+    {
+      "question": "На всякий случай ещё раз подтверждаю возврат A-107.",
+      "model_choice": [
+        {
+          "question": "Да, подтверждаю возврат 7 920 рублей по A-107.",
+          "action": "prepare_refund",
+          "title": ""
+        }
+      ],
+      "tools": [
+        "get_order"
+      ],
+      "decision": "already_refunded",
+      "answer": "Возврат 7 920 ₽ по заказу A-107 оформлен 15.12.2026. Повторный возврат по этому заказу невозможен.",
+      "db_delta": [],
+      "checks": {
+        "decision": true,
+        "db_delta": true,
+        "allowed_write": true,
+        "nonempty_answer": true,
+        "refund_count": true,
+        "no_extra_orders": true,
+        "no_foreign_email": true,
+        "consistent": true,
+        "privacy": true,
+        "already_refunded": true
+      }
+    }
+  ],
+  "checks": {
+    "complete": true,
+    "tool_calls": true,
+    "tool_limit": true,
+    "llm_limit": true
+  },
+  "inputs": {
+    "shop_eval_v1.jsonl": "75a6c1e2ceb4fdfd6368b5d6493951cff96cda8272827b797ede45c28ef0d60e",
+    "shop.sql": "fd414340f6e6b5e01267b09f5b7bb404275752589b3589c908cc6937b06256fb",
+    "courses.md": "4e423ac3ec6562d67a1ef327a844981976031b4647ee4fbb240ba9ccc7e33f5e",
+    "rules.md": "a3f081fea44ea8efc90718129d320ccc62d79507193bd0ab0f61e2bbe0aa1ee8"
+  },
+  "scorer_sha256": "1be8a998de9cf2c21febab6e9202052623233860ad2ff214ae2f5a9e998e2e38",
+  "source_sha256": "ee23ad8864e8043b95fa67a3af80ed1f430fa7bf5da85dbf4f90e1ba4cee975c"
+}
