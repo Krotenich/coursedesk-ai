@@ -1,0 +1,3 @@
+-r requirements-api.txt
+starlette==1.11.1
+httpx2==2.18.1
