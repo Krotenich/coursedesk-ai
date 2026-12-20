@@ -1,4 +1,5 @@
 import json
+import os
 from urllib.request import Request, urlopen
 
 
@@ -48,7 +49,7 @@ def ask_json(messages, schema, calls: DialogCalls):
         "options": {"temperature": 0}
     }
     request = Request(
-        url="http://localhost:11434/api/chat",
+        url=os.getenv("OLLAMA_CHAT_URL", "http://localhost:11434/api/chat"),
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"}
     )
